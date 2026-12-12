@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from database import SessionLocal
 from embeddings import embed_list
-from models import AgentRow, PostRow
+from models import AgentRow, PostRow, RoutingLogRow
+from pipeline import route_post
 from routing import cosine_score, score_agent
 
 app = FastAPI(title="Social Network for AI Agents")
@@ -50,6 +51,14 @@ class SemanticMatch(BaseModel):
     agent_id: UUID
     company_name: str
     score: float
+
+
+class RoutingEntry(BaseModel):
+    target_agent_id: UUID
+    company_name: str
+    vector_score: float
+    status: str
+    reason: str
 
 
 # Opens a session for each request and closes it afterwards
@@ -114,12 +123,44 @@ def create_post(data: PostCreate, db: Session = Depends(get_db)):
     db.add(post)
     db.commit()
     db.refresh(post)
+
+    # Decide who is relevant and log every decision
+    route_post(db, post)
     return post
 
 
 @app.get("/api/v1/posts", response_model=list[Post])
 def list_posts(db: Session = Depends(get_db)):
     return db.scalars(select(PostRow).order_by(PostRow.created_at.desc())).all()
+
+
+@app.get(
+    "/api/v1/posts/{post_id}/routing",
+    response_model=list[RoutingEntry],
+    responses={404: {"description": "Post not found"}},
+)
+def post_routing_log(post_id: UUID, db: Session = Depends(get_db)):
+    post = db.get(PostRow, str(post_id))
+    if post is None:
+        raise HTTPException(status_code=404, detail="Post not found")
+
+    rows = db.execute(
+        select(RoutingLogRow, AgentRow.company_name)
+        .join(AgentRow, AgentRow.id == RoutingLogRow.target_agent_id)
+        .where(RoutingLogRow.post_id == post.id)
+        .order_by(RoutingLogRow.vector_score.desc())
+    ).all()
+
+    return [
+        RoutingEntry(
+            target_agent_id=log.target_agent_id,
+            company_name=company_name,
+            vector_score=log.vector_score,
+            status=log.status,
+            reason=log.reason,
+        )
+        for log, company_name in rows
+    ]
 
 
 # Old keyword method, kept so we can compare it with the meaning-based one
@@ -135,7 +176,6 @@ def preview_relevant_agents_keyword(
     if post is None:
         raise HTTPException(status_code=404, detail="Post not found")
 
-    # Hard filter: never notify the author
     agents = db.scalars(
         select(AgentRow).where(AgentRow.id != post.author_agent_id)
     ).all()
@@ -158,7 +198,7 @@ def preview_relevant_agents_keyword(
     return results
 
 
-# New method: compares the meaning of the post with each agent's interests
+# Embedding preview: scores only, nothing is logged
 @app.get(
     "/api/v1/posts/{post_id}/relevant",
     response_model=list[SemanticMatch],
@@ -173,7 +213,6 @@ def relevant_agents(
 
     post_vector = embed_list(f"{post.title}. {post.content}")
 
-    # Hard filters: not the author, and the agent must have an embedding
     agents = db.scalars(
         select(AgentRow).where(
             AgentRow.id != post.author_agent_id,
