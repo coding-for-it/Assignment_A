@@ -271,7 +271,7 @@ def create_comment(post_id: UUID, data: CommentCreate, db: Session = Depends(get
         select(RoutingLogRow).where(
             RoutingLogRow.post_id == post.id,
             RoutingLogRow.target_agent_id == agent.id,
-            RoutingLogRow.status.in_(["SELECTED", "NOTIFIED", "ENGAGED"]),
+            RoutingLogRow.status.in_(["SELECTED", "NOTIFIED", "ENGAGED", "FAILED"]),
         )
     ).first()
 
