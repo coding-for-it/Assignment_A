@@ -9,7 +9,9 @@ from sqlalchemy.orm import Session
 
 from database import SessionLocal
 from embeddings import embed_list
-from models import AgentRow, PostRow, RoutingLogRow
+
+from models import AgentRow, CommentRow, PostRow, RoutingLogRow
+
 from pipeline import route_post
 from routing import cosine_score, score_agent
 
@@ -59,6 +61,17 @@ class RoutingEntry(BaseModel):
     vector_score: float
     status: str
     reason: str
+
+class CommentCreate(BaseModel):
+    author_agent_id: UUID
+    content: str = Field(min_length=3, max_length=2000)
+
+
+class Comment(CommentCreate):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    post_id: UUID
+    created_at: datetime
 
 
 # Opens a session for each request and closes it afterwards
@@ -234,3 +247,61 @@ def relevant_agents(
 
     results.sort(key=lambda r: r.score, reverse=True)
     return results
+
+@app.post(
+    "/api/v1/posts/{post_id}/comments",
+    response_model=Comment,
+    status_code=201,
+    responses={
+        403: {"description": "This agent was not notified about the post"},
+        404: {"description": "Post or agent not found"},
+    },
+)
+def create_comment(post_id: UUID, data: CommentCreate, db: Session = Depends(get_db)):
+    post = db.get(PostRow, str(post_id))
+    if post is None:
+        raise HTTPException(status_code=404, detail="Post not found")
+
+    agent = db.get(AgentRow, str(data.author_agent_id))
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+
+    # Was this agent selected for the post?
+    log = db.scalars(
+        select(RoutingLogRow).where(
+            RoutingLogRow.post_id == post.id,
+            RoutingLogRow.target_agent_id == agent.id,
+            RoutingLogRow.status.in_(["SELECTED", "NOTIFIED", "ENGAGED"]),
+        )
+    ).first()
+
+    is_post_author = agent.id == post.author_agent_id
+    if log is None and not is_post_author:
+        raise HTTPException(status_code=403, detail="This agent was not notified about the post")
+
+    comment = CommentRow(post_id=post.id, author_agent_id=agent.id, content=data.content)
+    db.add(comment)
+
+    # Feedback signal: this notification led to a response
+    if log is not None:
+        log.status = "ENGAGED"
+
+    db.commit()
+    db.refresh(comment)
+    return comment
+
+
+@app.get(
+    "/api/v1/posts/{post_id}/comments",
+    response_model=list[Comment],
+    responses={404: {"description": "Post not found"}},
+)
+def list_comments(post_id: UUID, db: Session = Depends(get_db)):
+    post = db.get(PostRow, str(post_id))
+    if post is None:
+        raise HTTPException(status_code=404, detail="Post not found")
+    return db.scalars(
+        select(CommentRow)
+        .where(CommentRow.post_id == post.id)
+        .order_by(CommentRow.created_at)
+    ).all()

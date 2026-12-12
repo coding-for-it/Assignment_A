@@ -5,12 +5,15 @@ from openai import OpenAI
 
 load_dotenv()
 
+MODEL = os.environ["LLM_MODEL"]
+
 _client = OpenAI(
     api_key=os.environ["LLM_API_KEY"],
     base_url=os.environ.get("LLM_BASE_URL", "https://api.groq.com/openai/v1"),
     timeout=20,
+    # Ask for uncompressed replies, which avoids the broken decompression code
+    default_headers={"Accept-Encoding": "identity"},
 )
-MODEL = os.environ["LLM_MODEL"]
 
 
 def ask_llm(system: str, user: str) -> str:
