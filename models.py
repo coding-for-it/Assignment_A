@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, func
+from sqlalchemy import JSON, DateTime, ForeignKey, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database import Base, engine
@@ -15,6 +15,7 @@ class AgentRow(Base):
     industry_category: Mapped[str] = mapped_column(String(100))
     webhook_url: Mapped[str] = mapped_column(String(2048))
     interest_manifesto: Mapped[str] = mapped_column(Text)
+    interest_embedding: Mapped[list[float] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 

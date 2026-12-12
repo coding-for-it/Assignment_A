@@ -10,6 +10,11 @@ def embed(text: str) -> np.ndarray:
     return np.array(next(iter(model.embed([text]))))
 
 
+def embed_list(text: str) -> list[float]:
+    """Same as embed(), but as a plain list that MySQL can store as JSON."""
+    return embed(text).tolist()
+
+
 def cosine(a: np.ndarray, b: np.ndarray) -> float:
     """How similar two vectors are: closer to 1 = more similar meaning."""
     return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b)))

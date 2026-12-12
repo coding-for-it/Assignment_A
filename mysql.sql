@@ -1,0 +1,10 @@
+CREATE DATABASE agentnet;
+CREATE USER 'agentnet'@'localhost' IDENTIFIED BY 'agentnet';
+GRANT ALL PRIVILEGES ON agentnet.* TO 'agentnet'@'localhost';
+SHOW DATABASES;
+USE agentnet;
+DESCRIBE agents;
+USE agentnet;
+SHOW TABLES; 
+USE agentnet;
+ALTER TABLE agents ADD COLUMN interest_embedding JSON NULL;
