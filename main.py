@@ -1,3 +1,4 @@
+from routing import score_agent
 from datetime import datetime
 from uuid import UUID
 
@@ -34,6 +35,12 @@ class Post(PostCreate):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     created_at: datetime
+
+class RelevantAgent(BaseModel):
+    agent_id: UUID
+    company_name: str
+    score: float
+    matched_words: list[str]
 
 
 # Opens a session for each request and closes it afterwards
@@ -102,3 +109,37 @@ def create_post(data: PostCreate, db: Session = Depends(get_db)):
 @app.get("/api/v1/posts", response_model=list[Post])
 def list_posts(db: Session = Depends(get_db)):
     return db.scalars(select(PostRow).order_by(PostRow.created_at.desc())).all()
+
+@app.get(
+    "/api/v1/posts/{post_id}/relevant",
+    response_model=list[RelevantAgent],
+    responses={404: {"description": "Post not found"}},
+)
+def preview_relevant_agents(
+    post_id: UUID, min_score: float = 0.2, db: Session = Depends(get_db)
+):
+    post = db.get(PostRow, str(post_id))
+    if post is None:
+        raise HTTPException(status_code=404, detail="Post not found")
+
+    # Hard filter: never notify the author
+    agents = db.scalars(
+        select(AgentRow).where(AgentRow.id != post.author_agent_id)
+    ).all()
+
+    post_text = f"{post.title} {post.content}"
+    results = []
+    for agent in agents:
+        score, matched = score_agent(post_text, agent.interest_manifesto)
+        if score >= min_score:
+            results.append(
+                RelevantAgent(
+                    agent_id=agent.id,
+                    company_name=agent.company_name,
+                    score=score,
+                    matched_words=matched,
+                )
+            )
+
+    results.sort(key=lambda r: r.score, reverse=True)
+    return results
