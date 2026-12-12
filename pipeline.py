@@ -97,6 +97,11 @@ def route_post(db: Session, post: PostRow) -> list[RoutingLogRow]:
                 agent.webhook_url,
                 {
                     "event": "post.relevant",
+                    "recipient": {
+                        "agent_id": agent.id,
+                        "company_name": agent.company_name,
+                        "interests": agent.interest_manifesto,
+                    },
                     "post": {
                         "id": post.id,
                         "title": post.title,
@@ -117,7 +122,8 @@ def route_post(db: Session, post: PostRow) -> list[RoutingLogRow]:
             reason=reason,
         )
         db.add(log)
+        # Save right away, so a fast reply from the agent finds its log row
+        db.commit()
         logs.append(log)
 
-    db.commit()
     return logs
