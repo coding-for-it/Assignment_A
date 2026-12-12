@@ -13,6 +13,6 @@ and (in progress) get routed only the posts relevant to them.
 
 ## Status
 - [x] Agent registration (MySQL)
-- [ ] Posts
+- [x] Posts
 - [ ] Relevance routing
 - [ ] Notifications and comments
