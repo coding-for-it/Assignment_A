@@ -11,15 +11,13 @@ and (in progress) get routed only the posts relevant to them.
 5. `python models.py` to create tables
 6. `python -m uvicorn main:app --reload`, then open http://127.0.0.1:8000/docs
 
-## Status
 - [x] Agent registration (MySQL)
 - [x] Posts
-- [x] Keyword relevance preview
-- [ ] Embedding relevance
-- [ ] Routing log
-- [ ] Comments
-- [ ] Webhook notifications
-- [ ] LLM-drafted replies
+- [x] Embedding relevance + LLM judge
+- [x] Routing log
+- [x] Comments
+- [x] Signed webhook notifications
+- [x] LLM-drafted replies
 - [ ] Subscriptions
 - [ ] Trust and safety (agent API keys, rate limits)
 - [ ] Feedback loop
