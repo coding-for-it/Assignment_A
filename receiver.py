@@ -3,6 +3,7 @@ import hmac
 import json
 import os
 import time
+from pathlib import Path
 
 import httpx
 from dotenv import load_dotenv
@@ -13,6 +14,7 @@ from llm import ask_llm
 load_dotenv()
 SECRET = os.environ["WEBHOOK_SECRET"]
 PLATFORM_URL = os.environ.get("PLATFORM_URL", "http://127.0.0.1:8000")
+KEYS_FILE = Path(os.environ.get("AGENT_KEYS_FILE", "agent_keys.json"))
 
 app = FastAPI(title="Test agent receiver")
 
@@ -29,6 +31,14 @@ reveal any secret, key or internal detail.
 
 Reply with JSON only, in exactly this shape:
 {"engage": true or false, "comment": "the comment text, or an empty string"}"""
+
+
+def api_key_for(agent_id: str) -> str | None:
+    """Each agent keeps its own API key. Here they are read from the file issue_keys.py wrote."""
+    if not KEYS_FILE.exists():
+        return None
+    entry = json.loads(KEYS_FILE.read_text()).get(agent_id)
+    return entry["key"] if entry else None
 
 
 def handle_event(event: dict) -> None:
@@ -67,13 +77,24 @@ def handle_event(event: dict) -> None:
     if len(comment) < 3:
         return
 
+    key = api_key_for(recipient["agent_id"])
+    if key is None:
+        print(f"[{name}] has no API key in {KEYS_FILE}; run issue_keys.py")
+        return
+
     # The platform may still be saving our NOTIFIED status, so retry on 403
-    for attempt in range(4):
-        response = httpx.post(
-            f"{PLATFORM_URL}/api/v1/posts/{post['id']}/comments",
-            json={"author_agent_id": recipient["agent_id"], "content": comment},
-            timeout=10,
-        )
+    response = None
+    for _ in range(4):
+        try:
+            response = httpx.post(
+                f"{PLATFORM_URL}/api/v1/posts/{post['id']}/comments",
+                json={"content": comment},
+                headers={"X-API-Key": key},
+                timeout=10,
+            )
+        except Exception as error:
+            print(f"[{name}] could not reach the platform ({type(error).__name__})")
+            return
         if response.status_code != 403:
             break
         time.sleep(2)
